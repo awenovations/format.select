@@ -2,8 +2,9 @@ import { createClient } from 'redis';
 import { env } from '$env/dynamic/private';
 
 export const initRedis = async () => {
-	const publisher = createClient({ url: env.REDIS_URI });
-	const subscriber = createClient({ url: env.REDIS_URI });
+	// Ping regularly so idle connections aren't dropped by the Redis server or load balancer.
+	const publisher = createClient({ url: env.REDIS_URI, pingInterval: 30_000 });
+	const subscriber = createClient({ url: env.REDIS_URI, pingInterval: 30_000 });
 
 	publisher.on('error', (err) => console.error('Redis Publisher Error:', err));
 	subscriber.on('error', (err) => console.error('Redis Subscriber Error:', err));

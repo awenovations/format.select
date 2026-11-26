@@ -74,7 +74,8 @@ async function startWebsocketServer(httpServer) {
 	// Optionally attach Redis adapter for multi-process support
 	if (redisUrl) {
 		try {
-			const pubClient = createClient({ url: redisUrl });
+			// Ping regularly so idle connections aren't dropped (duplicate() inherits this).
+			const pubClient = createClient({ url: redisUrl, pingInterval: 30_000 });
 			const subClient = pubClient.duplicate();
 
 			pubClient.on('error', (err) => console.error('[Socket.IO] Redis pub error:', err.message));
@@ -99,7 +100,7 @@ async function startWebsocketServer(httpServer) {
 
 			let jobRedis = null;
 			try {
-				jobRedis = createClient({ url: redisUrl });
+				jobRedis = createClient({ url: redisUrl, pingInterval: 30_000 });
 				jobRedis.on('error', (err) => console.error('[Socket.IO] Redis job error:', err.message));
 				await jobRedis.connect();
 
