@@ -1,4 +1,4 @@
-FROM node:22-bookworm AS builder
+FROM node:22.23.4-bookworm AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -6,7 +6,7 @@ COPY . .
 RUN npx tsx build.mts
 RUN npm prune --production
 
-FROM node:22-bookworm-slim
+FROM node:22.23.4-bookworm-slim
 WORKDIR /app
 
 # Install ImageMagick

@@ -51,6 +51,15 @@ app.use((req, res, next) => {
 	next();
 });
 
+// Defense in depth for Node2Shell (CVE-2026-111497): never accept Brotli-encoded request bodies.
+app.use((req, res, next) => {
+	const encoding = String(req.headers['content-encoding'] || '').toLowerCase();
+	if (encoding.split(',').some((e) => e.trim() === 'br')) {
+		return res.status(415).send('Unsupported Content-Encoding');
+	}
+	next();
+});
+
 app.use(handler);
 
 const server = createServer(app);
