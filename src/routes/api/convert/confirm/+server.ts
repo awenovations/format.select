@@ -1,12 +1,20 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getUsageInfo, type Plan } from '$lib/server/usage';
+import { authenticateApiRequest } from '$lib/server/api-auth';
 import mongoDbClient from '$lib/db/mongo';
 import { ObjectId } from 'mongodb';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	const user = locals.user;
-	if (!user) error(401, 'Authentication required');
+	let userId: string;
+
+	if (locals.user) {
+		userId = locals.user.id;
+	} else {
+		const auth = await authenticateApiRequest(request.clone());
+		if (!auth.authenticated) error(auth.status as 401, auth.error);
+		userId = auth.userId;
+	}
 
 	const body = await request.json();
 	const { conversionId } = body;
@@ -26,7 +34,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const conversions = db.collection('conversions');
 
 	const result = await conversions.updateOne(
-		{ _id: objectId, userId: user.id, pendingExpiresAt: { $exists: true } },
+		{ _id: objectId, userId, pendingExpiresAt: { $exists: true } },
 		{ $unset: { pendingExpiresAt: '' } }
 	);
 
@@ -34,9 +42,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		error(400, 'Conversion not found, already confirmed, or expired');
 	}
 
-	const userDoc = await db.collection('users').findOne({ _id: user.id as any });
+	const userDoc = await db.collection('users').findOne({ _id: userId as any });
 	const plan: Plan = (userDoc?.plan as Plan) ?? 'free';
-	const usage = await getUsageInfo(user.id, plan);
+	const usage = await getUsageInfo(userId, plan);
 
 	return json({ usage });
 };

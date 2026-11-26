@@ -1,12 +1,20 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { CHUNK_SIZE } from '$lib/formats';
+import { authenticateApiRequest } from '$lib/server/api-auth';
 import mongoDbClient from '$lib/db/mongo';
 import { Binary } from 'mongodb';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	const user = locals.user;
-	if (!user) error(401, 'Authentication required');
+	let userId: string;
+
+	if (locals.user) {
+		userId = locals.user.id;
+	} else {
+		const auth = await authenticateApiRequest(request.clone());
+		if (!auth.authenticated) error(auth.status as 401, auth.error);
+		userId = auth.userId;
+	}
 
 	const formData = await request.formData();
 
@@ -58,7 +66,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				chunkIndex,
 				totalChunks,
 				filename,
-				userId: user.id,
+				userId,
 				data: new Binary(chunkBuffer),
 				createdAt: new Date()
 			}

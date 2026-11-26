@@ -2,19 +2,27 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { SUPPORTED_FORMATS, MAX_FILE_SIZE, type OutputFormat } from '$lib/formats';
 import { checkConversionLimit, recordConversion, type Plan } from '$lib/server/usage';
+import { authenticateApiRequest } from '$lib/server/api-auth';
 import { submitConversionJob, waitForJobResult } from '$lib/server/jobs';
 import { storeFile, retrieveFile, deleteFile } from '$lib/db/gridfs';
 import mongoDbClient from '$lib/db/mongo';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	const user = locals.user;
-	if (!user) error(401, 'Authentication required');
-
 	const db = (await mongoDbClient).db();
-	const userDoc = await db.collection('users').findOne({ _id: user.id as any });
+	let userId: string;
+
+	if (locals.user) {
+		userId = locals.user.id;
+	} else {
+		const auth = await authenticateApiRequest(request.clone());
+		if (!auth.authenticated) error(auth.status as 401, auth.error);
+		userId = auth.userId;
+	}
+
+	const userDoc = await db.collection('users').findOne({ _id: userId as any });
 	const plan: Plan = (userDoc?.plan as Plan) ?? 'free';
 
-	const { allowed, reason } = await checkConversionLimit(user.id, plan);
+	const { allowed, reason } = await checkConversionLimit(userId, plan);
 	if (!allowed) {
 		if (reason === 'free_limit_reached') {
 			error(402, 'Free conversion limit reached. Upgrade to Pro for more conversions.');
@@ -34,7 +42,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// Chunked upload flow: reassemble from upload_chunks
 		const chunksCollection = db.collection('upload_chunks');
 		const chunks = await chunksCollection
-			.find({ uploadId, userId: user.id as any })
+			.find({ uploadId, userId: userId as any })
 			.sort({ chunkIndex: 1 })
 			.toArray();
 
@@ -87,7 +95,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const inputFileId = await storeFile(inputBuffer, {
 			originalName,
 			inputExtension,
-			userId: user.id
+			userId
 		});
 
 		// Submit job to Redis stream
@@ -111,7 +119,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// Clean up output file from GridFS
 		await deleteFile(result.outputFileId!);
 
-		await recordConversion(user.id, 'web');
+		await recordConversion(userId, 'web');
 
 		const baseName = originalName.replace(/\.[^.]+$/, '');
 		const outputFilename = `${baseName}.${format}`;
